@@ -17,6 +17,8 @@ export interface CountryCurrencySelectProps {
   countries?: readonly string[];
   currencyByCountry?: Record<string, string>;
   isoByCountry?: Record<string, string>;
+  supportedByCountry?: Record<string, boolean>;
+  disableUnsupported?: boolean;
 }
 
 export function CountryCurrencySelect({
@@ -29,6 +31,8 @@ export function CountryCurrencySelect({
   countries: allowedCountries,
   currencyByCountry,
   isoByCountry,
+  supportedByCountry,
+  disableUnsupported = false,
 }: CountryCurrencySelectProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -41,8 +45,13 @@ export function CountryCurrencySelect({
 
   const orderedCountries = useMemo(() => {
     const rest = availableCountries.filter((item) => item !== "Nigeria");
-    return availableCountries.includes("Nigeria") ? ["Nigeria", ...rest] : rest;
-  }, [availableCountries]);
+    const base = availableCountries.includes("Nigeria") ? ["Nigeria", ...rest] : rest;
+    if (!supportedByCountry) return base;
+
+    const supported = base.filter((item) => Boolean(supportedByCountry[item]));
+    const unsupported = base.filter((item) => !supportedByCountry[item]);
+    return [...supported, ...unsupported];
+  }, [availableCountries, supportedByCountry]);
 
   const resolveCurrency = (name: string) =>
     currencyByCountry?.[name] || (!hasCustomCountries ? countryCurrencies[name] : "") || "";
@@ -61,15 +70,31 @@ export function CountryCurrencySelect({
         const code =
           currencyByCountry?.[item] || (!hasCustomCountries ? countryCurrencies[item] : "") || "";
         const flag = (isoByCountry?.[item] || countryFlag(item)).toLowerCase();
+        const hasSupportInfo = supportedByCountry !== undefined;
+        const isSupported = hasSupportInfo ? Boolean(supportedByCountry[item]) : true;
         return {
           value: item,
           label: item,
           badge: code,
-          searchText: `${item} ${code}`,
+          statusBadge: hasSupportInfo
+            ? isSupported
+              ? "Supported"
+              : "Not supported"
+            : undefined,
+          statusTone: (isSupported ? "success" : "muted") as "success" | "muted",
+          disabled: hasSupportInfo && disableUnsupported && !isSupported,
+          searchText: `${item} ${code} ${isSupported ? "supported" : "not supported"}`,
           icon: <CountryFlag code={flag} country={item} />,
         };
       }),
-    [orderedCountries, currencyByCountry, isoByCountry, hasCustomCountries],
+    [
+      orderedCountries,
+      currencyByCountry,
+      isoByCountry,
+      hasCustomCountries,
+      supportedByCountry,
+      disableUnsupported,
+    ],
   );
 
   return (
@@ -110,7 +135,7 @@ export function CountryCurrencySelect({
         searchPlaceholder="Search African country or code..."
         emptyMessage="No matching African countries."
         align={align}
-        minWidth={270}
+        minWidth={300}
       />
     </div>
   );

@@ -11,6 +11,7 @@ export {
   mapRegisterResponseToDomain,
   mapRequestOtpInputToRequest,
   mapVerifyOtpInputToRequest,
+  resolveAccountType,
 } from "./api/auth.mapper";
 export {
   BUSINESS_MEANS_OF_ID_OPTIONS,

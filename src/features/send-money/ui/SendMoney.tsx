@@ -615,9 +615,10 @@ export function SendMoney(props: SendMoneyProps) {
                       <div className="pl-2 border-l border-line shrink-0">
                         <CountryCurrencySelect
                           country={flow.sendCountry}
-                          countries={flow.supportedCountries}
+                          countries={flow.allCountries}
                           currencyByCountry={flow.currencyByCountry}
                           isoByCountry={flow.isoByCountry}
+                          supportedByCountry={flow.supportedByCountry}
                           onChange={(country, code) => {
                             flow.setSendCountry(country);
                             flow.setSendCurrency(code);
@@ -628,8 +629,45 @@ export function SendMoney(props: SendMoneyProps) {
                     </div>
                   </div>
 
+                  {/* Swap Icon Between Inputs */}
+                  <div className="relative z-10 flex items-center justify-center -my-3">
+                    <button
+                      type="button"
+                      onClick={flow.swapCountries}
+                      aria-label="Swap sending and receiving countries"
+                      title="Swap currencies"
+                      className="w-8 h-8 rounded-full border border-line bg-paper text-muted hover:text-ink hover:border-ink/50 shadow-xs inline-flex items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                    >
+                      <Icon name="swap" size={15} />
+                    </button>
+                  </div>
+
+                  {/* Recipient Receives Output */}
+                  <div className="border border-line rounded-xl p-3.5 bg-soft">
+                    <span className="text-[11px] font-medium text-muted block mb-1">
+                      Recipient receives
+                    </span>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="text-2xl sm:text-3xl font-heading font-semibold text-ink">
+                        {formatAmount(flow.calculation.recipientReceives)}
+                      </div>
+                      <div className="pl-2 border-l border-line shrink-0">
+                        <CountryCurrencySelect
+                          country={flow.targetCountry}
+                          countries={flow.allCountries}
+                          currencyByCountry={flow.currencyByCountry}
+                          isoByCountry={flow.isoByCountry}
+                          supportedByCountry={flow.supportedByCountry}
+                          disableUnsupported
+                          onChange={(country) => flow.setTargetCountry(country)}
+                          ariaLabel="Select receiving country and currency"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Calm, Single-Line Rate & Fee Breakdown */}
-                  <div className="flex items-center justify-between px-2 text-xs text-muted">
+                  <div className="flex items-center justify-between px-2 pt-0.5 text-xs text-muted">
                     <span>
                       Fee:{" "}
                       <strong className="text-ink font-medium">
@@ -651,28 +689,6 @@ export function SendMoney(props: SendMoneyProps) {
                         "Rates unavailable"
                       )}
                     </span>
-                  </div>
-
-                  {/* Recipient Receives Output */}
-                  <div className="border border-line rounded-xl p-3.5 bg-soft">
-                    <span className="text-[11px] font-medium text-muted block mb-1">
-                      Recipient receives
-                    </span>
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="text-2xl sm:text-3xl font-heading font-semibold text-ink">
-                        {formatAmount(flow.calculation.recipientReceives)}
-                      </div>
-                      <div className="pl-2 border-l border-line shrink-0">
-                        <CountryCurrencySelect
-                          country={flow.targetCountry}
-                          countries={flow.supportedCountries}
-                          currencyByCountry={flow.currencyByCountry}
-                          isoByCountry={flow.isoByCountry}
-                          onChange={(country) => flow.setTargetCountry(country)}
-                          ariaLabel="Select receiving country and currency"
-                        />
-                      </div>
-                    </div>
                   </div>
                 </div>
 
@@ -803,6 +819,12 @@ export function SendMoney(props: SendMoneyProps) {
                   onRetry={() => void flow.refetchCombiCheck()}
                 />
 
+                {flow.targetCountry && !flow.deliveryAvailability.supported && (
+                  <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                    {flow.deliveryAvailability.unsupportedReason}
+                  </div>
+                )}
+
                 {/* Error Message */}
                 {flow.error && (
                   <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
@@ -819,6 +841,7 @@ export function SendMoney(props: SendMoneyProps) {
                       flow.isCombiChecking ||
                       Boolean(flow.combiCheckError) ||
                       Boolean(flow.combiCheckUnsupportedMessage) ||
+                      Boolean(flow.targetCountry && !flow.deliveryAvailability.supported) ||
                       (Number(flow.amount) > 0 && !flow.isCombiAllowed)
                     }
                     className="button button-primary w-full h-12 text-sm font-semibold rounded-xl disabled:opacity-40 disabled:pointer-events-none"
@@ -951,22 +974,6 @@ export function SendMoney(props: SendMoneyProps) {
                                 </div>
                               </div>
                             )}
-
-                            <div className="bg-soft border border-line rounded-xl px-3.5 py-3 space-y-1.5">
-                              <div className="flex items-center justify-between gap-2 text-[11px]">
-                                <strong className="font-semibold text-ink">
-                                  {flow.deliveryInstructionDetails.headline}
-                                </strong>
-                                <span className="text-muted font-medium shrink-0">
-                                  {flow.deliveryInstructionDetails.eta}
-                                </span>
-                              </div>
-                              <ul className="text-[11px] text-muted space-y-1 list-disc pl-4">
-                                {flow.deliveryInstructionDetails.steps.map((item) => (
-                                  <li key={item}>{item}</li>
-                                ))}
-                              </ul>
-                            </div>
                           </>
                         )}
                       </div>
@@ -976,18 +983,15 @@ export function SendMoney(props: SendMoneyProps) {
                   /* Enter New Recipient */
                   <div className="space-y-4">
                     <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <label className="text-xs font-medium text-muted">
-                          Destination country
-                        </label>
-                        <span className="text-[11px] text-muted">
-                          {flow.supportedCountries.length} routes ({flow.targetCurrency})
-                        </span>
-                      </div>
+                      <label className="text-xs font-medium text-muted block mb-1.5">
+                        Destination country
+                      </label>
                       <CountrySelect
                         value={flow.targetCountry}
-                        countries={flow.supportedCountries}
+                        countries={flow.allCountries}
                         isoByCountry={flow.isoByCountry}
+                        supportedByCountry={flow.supportedByCountry}
+                        disableUnsupported
                         onChange={flow.setTargetCountry}
                       />
                       {flow.fieldErrors.country && (
@@ -1004,45 +1008,25 @@ export function SendMoney(props: SendMoneyProps) {
                     )}
 
                     <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <label className="text-xs font-medium text-muted">
-                          Delivery method
-                        </label>
-                        <span className="text-[11px] text-muted">
-                          {[
-                            flow.deliveryAvailability.bank && "Bank",
-                            flow.deliveryAvailability.mobile && "Mobile money",
-                            flow.deliveryAvailability.cash && "Cash pickup",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ") || "Select a launch route"}
-                        </span>
-                      </div>
+                      <label className="text-xs font-medium text-muted block mb-1.5">
+                        Delivery method
+                      </label>
                       <div className="grid grid-cols-3 gap-1.5">
                         {[
                           {
                             key: "bank" as const,
                             label: "Bank transfer",
                             available: flow.deliveryAvailability.bank,
-                            meta: flow.deliveryAvailability.bank
-                              ? `${flow.deliveryAvailability.banks.length} banks`
-                              : "Unavailable",
                           },
                           {
                             key: "mobile" as const,
                             label: "Mobile money",
                             available: flow.deliveryAvailability.mobile,
-                            meta: flow.deliveryAvailability.mobile
-                              ? `${flow.deliveryAvailability.wallets.length} ${flow.deliveryAvailability.wallets.length === 1 ? "wallet" : "wallets"}`
-                              : "Unavailable",
                           },
                           {
                             key: "cash" as const,
-                            label: "Cash pickup",
+                            label: "Debit/Credit",
                             available: flow.deliveryAvailability.cash,
-                            meta: flow.deliveryAvailability.cash
-                              ? `${flow.deliveryAvailability.agents.length} networks`
-                              : "Unavailable",
                           },
                         ].map((opt) => {
                           const isSel = flow.payoutMethod === opt.key;
@@ -1053,10 +1037,10 @@ export function SendMoney(props: SendMoneyProps) {
                               disabled={!opt.available}
                               title={
                                 opt.available
-                                  ? `${opt.label} (${opt.meta})`
+                                  ? opt.label
                                   : `Not available in ${flow.targetCountry}`
                               }
-                              className={`px-2.5 py-2 rounded-xl border text-left transition-all ${
+                              className={`px-2.5 py-2.5 rounded-xl border text-left transition-all ${
                                 !opt.available
                                   ? "border-line/60 bg-soft/50 text-muted/45 cursor-not-allowed"
                                   : isSel
@@ -1068,23 +1052,10 @@ export function SendMoney(props: SendMoneyProps) {
                               <span className="block text-xs font-semibold truncate">
                                 {opt.label}
                               </span>
-                              <span className="block text-[10px] text-muted mt-0.5 truncate">
-                                {opt.meta}
-                              </span>
                             </button>
                           );
                         })}
                       </div>
-                    </div>
-
-                    {/* Required Details for Selected Destination & Method */}
-                    <div className="rounded-xl border border-line bg-soft/60 px-3.5 py-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
-                      <span className="font-semibold text-ink">
-                        Required for {flow.targetCountry}:
-                      </span>
-                      <span className="text-muted">
-                        {flow.deliverySpec.requiredChecklist.join(" · ")}
-                      </span>
                     </div>
 
                     <div>
@@ -1094,7 +1065,12 @@ export function SendMoney(props: SendMoneyProps) {
                       <CustomSelect
                         value={flow.bankName}
                         onChange={flow.setBankName}
-                        disabled={flow.availableProviders.length === 0}
+                        disabled={!flow.deliveryAvailability.supported || flow.availableProviders.length === 0}
+                        placeholder={
+                          flow.deliveryAvailability.supported
+                            ? `Select ${flow.deliverySpec.providerLabel.toLowerCase()}`
+                            : "Not supported for this country"
+                        }
                         modalTitle={`Select ${flow.deliverySpec.providerLabel.toLowerCase()}`}
                         options={
                           flow.availableMethods.length > 0
@@ -1102,6 +1078,7 @@ export function SendMoney(props: SendMoneyProps) {
                                 value: method.name,
                                 label: method.name,
                                 badge: method.fees > 0 ? `Fee ${method.fees}` : undefined,
+                                searchText: method.ttd ? `${method.name} ${method.ttd}` : method.name,
                               }))
                             : flow.availableProviders
                         }
@@ -1208,9 +1185,6 @@ export function SendMoney(props: SendMoneyProps) {
                               flow.fieldErrors.accountNumber ? "border-rose-500" : "border-line"
                             }`}
                           />
-                          <p className="text-[11px] text-muted mt-1">
-                            {flow.deliverySpec.accountHint}
-                          </p>
                           {flow.fieldErrors.accountNumber && (
                             <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">
                               {flow.fieldErrors.accountNumber}
@@ -1276,22 +1250,6 @@ export function SendMoney(props: SendMoneyProps) {
                         )}
                       </div>
                     )}
-
-                    <div className="bg-soft border border-line rounded-xl px-3.5 py-3 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <strong className="font-semibold text-ink">
-                          {flow.deliveryInstructionDetails.headline}
-                        </strong>
-                        <span className="text-muted font-medium shrink-0">
-                          {flow.deliveryInstructionDetails.eta}
-                        </span>
-                      </div>
-                      <ul className="text-[11px] text-muted space-y-1 list-disc pl-4">
-                        {flow.deliveryInstructionDetails.steps.map((item) => (
-                          <li key={item}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
 
                     {/* Save Recipient Checkbox */}
                     {!flow.selectedBeneficiaryId &&
@@ -1444,7 +1402,7 @@ export function SendMoney(props: SendMoneyProps) {
                     <span className="text-muted">Payout method</span>
                     <span className="text-ink font-medium text-right">
                       {flow.payoutMethod === "cash"
-                        ? `Cash pickup · ${flow.bankName} (${flow.pickupCity})`
+                        ? `Debit/Credit · ${flow.bankName}${flow.pickupCity ? ` (${flow.pickupCity})` : ""}`
                         : `${flow.payoutMethod === "mobile" ? "Mobile money" : "Bank transfer"} · ${flow.bankName} (${flow.accountNumber})`}
                     </span>
                   </div>
@@ -1462,17 +1420,6 @@ export function SendMoney(props: SendMoneyProps) {
                       </span>
                     </div>
                   )}
-                  <div className="py-2.5 space-y-1">
-                    <div className="flex justify-between gap-4">
-                      <span className="text-muted shrink-0">Delivery instructions</span>
-                      <span className="text-ink font-medium text-right">
-                        {flow.deliveryInstructionDetails.eta}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-muted leading-relaxed">
-                      {flow.deliveryInstructions}
-                    </p>
-                  </div>
                   <div className="flex justify-between py-2.5">
                     <span className="text-muted">Clearing protocol</span>
                     <span className="text-ink font-medium">

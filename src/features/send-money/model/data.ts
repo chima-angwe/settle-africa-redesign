@@ -658,7 +658,7 @@ export function validateDeliveryDetails(
       input.method === "mobile"
         ? "Mobile money"
         : input.method === "cash"
-          ? "Cash pickup"
+          ? "Debit/Credit"
           : "Bank transfer";
     const msg = `${label} is not available for ${input.country}.`;
     return { valid: false, error: msg, fieldErrors };
@@ -674,7 +674,7 @@ export function validateDeliveryDetails(
   if (!isProviderSupported) {
     const msg =
       input.method === "cash"
-        ? "Select a supported cash pickup network."
+        ? "Select a supported Debit/Credit provider."
         : input.method === "mobile"
           ? "Select a supported mobile money provider."
           : "Select a supported destination bank.";
@@ -826,7 +826,7 @@ export function getDeliveryInstructionDetails(
     const holder = recipientName?.trim() || "the named recipient";
     const summary = `Cash ready in minutes at ${chosenProvider} locations in ${location}. Recipient needs ${requiredId} matching ${holder} and the PK pickup code.`;
     return {
-      headline: `Cash pickup · ${chosenProvider}`,
+      headline: `Debit/Credit · ${chosenProvider}`,
       eta: "Ready within minutes · Valid 30 days",
       summary,
       steps: [

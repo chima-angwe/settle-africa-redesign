@@ -10,6 +10,8 @@ export interface CountrySelectProps {
   className?: string;
   countries?: readonly string[];
   isoByCountry?: Record<string, string>;
+  supportedByCountry?: Record<string, boolean>;
+  disableUnsupported?: boolean;
 }
 
 export function CountrySelect({
@@ -19,6 +21,8 @@ export function CountrySelect({
   className = "",
   countries: allowedCountries,
   isoByCountry,
+  supportedByCountry,
+  disableUnsupported = false,
 }: CountrySelectProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -26,20 +30,42 @@ export function CountrySelect({
   const availableCountries =
     allowedCountries !== undefined ? allowedCountries : allCountries;
 
+  const orderedCountries = useMemo(() => {
+    if (!supportedByCountry) return availableCountries;
+    const supported = availableCountries.filter((item) => Boolean(supportedByCountry[item]));
+    const unsupported = availableCountries.filter((item) => !supportedByCountry[item]);
+    return [...supported, ...unsupported];
+  }, [availableCountries, supportedByCountry]);
+
   const options = useMemo(
     () =>
-      availableCountries.map((country) => ({
-        value: country,
-        label: country,
-        icon: (
-          <CountryFlag
-            code={(isoByCountry?.[country] || countryFlag(country)).toLowerCase()}
-            country={country}
-          />
-        ),
-      })),
-    [availableCountries, isoByCountry],
+      orderedCountries.map((country) => {
+        const hasSupportInfo = supportedByCountry !== undefined;
+        const isSupported = hasSupportInfo ? Boolean(supportedByCountry[country]) : true;
+        return {
+          value: country,
+          label: country,
+          statusBadge: hasSupportInfo
+            ? isSupported
+              ? "Supported"
+              : "Not supported"
+            : undefined,
+          statusTone: (isSupported ? "success" : "muted") as "success" | "muted",
+          disabled: hasSupportInfo && disableUnsupported && !isSupported,
+          searchText: `${country} ${isSupported ? "supported" : "not supported"}`,
+          icon: (
+            <CountryFlag
+              code={(isoByCountry?.[country] || countryFlag(country)).toLowerCase()}
+              country={country}
+            />
+          ),
+        };
+      }),
+    [orderedCountries, isoByCountry, supportedByCountry, disableUnsupported],
   );
+
+  const isSelectedSupported =
+    Boolean(value) && supportedByCountry !== undefined && Boolean(supportedByCountry[value]);
 
   return (
     <div className={`country-select relative ${className}`}>
@@ -60,6 +86,11 @@ export function CountrySelect({
         <strong className="flex-1 font-medium truncate">
           {availableCountries.length === 0 ? "Loading countries..." : value || placeholder}
         </strong>
+        {isSelectedSupported && (
+          <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+            Supported
+          </span>
+        )}
         <Icon
           name="chevron"
           size={16}
@@ -78,7 +109,7 @@ export function CountrySelect({
         searchable
         searchPlaceholder="Search countries"
         emptyMessage="No matching countries."
-        minWidth={240}
+        minWidth={280}
       />
     </div>
   );

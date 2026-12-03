@@ -5,6 +5,8 @@ export interface SelectOption {
   label: string;
   description?: string;
   badge?: string;
+  statusBadge?: string;
+  statusTone?: "success" | "muted";
   icon?: ReactNode;
   searchText?: string;
   disabled?: boolean;

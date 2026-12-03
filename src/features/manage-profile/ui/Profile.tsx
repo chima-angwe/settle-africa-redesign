@@ -1,9 +1,13 @@
 import type React from 'react';
 import { useEffect, useState } from 'react';
 import { Icon, PageHeading, toast } from '@/shared/ui';
+import { getErrorMessage, isApiError } from '@/shared/api';
+import { isValidEmail, isValidPhone } from '@/shared/lib';
 import { CountryBadge } from '@/entities/country';
 import type { Transfer } from '@/entities/transfer';
 import type { AccountType } from '@/shared/types';
+import { mapUpdateBusinessInputToRequest } from '../api/profile.mapper';
+import { useUpdateBusinessProfile } from '../hooks/useUpdateBusinessProfile';
 import {
   VERIFICATION_UPDATED_EVENT,
   loadVerificationRecord,
@@ -45,17 +49,12 @@ export function Profile({
   onStartTransfer,
 }: ProfileProps) {
   const isBusiness = accountType === "business";
+  const updateBusinessMutation = useUpdateBusinessProfile();
   const [draft, setDraft] = useState(name);
   const [verificationStatus, setVerificationStatus] = useState<VerificationStatus>(
     () => loadVerificationRecord(accountType).status,
   );
 
-  useEffect(() => {
-    const sync = () =>
-      setVerificationStatus(loadVerificationRecord(accountType).status);
-    window.addEventListener(VERIFICATION_UPDATED_EVENT, sync);
-    return () => window.removeEventListener(VERIFICATION_UPDATED_EVENT, sync);
-  }, [accountType]);
   const [email, setEmail] = useState(
     () =>
       localStorage.getItem(`settle-demo-${accountType}-email`) ||
@@ -70,6 +69,35 @@ export function Profile({
       (!isBusiness ? localStorage.getItem("settle-demo-phone") : null) ||
       "801 234 5678",
   );
+  const [address, setAddress] = useState(
+    () =>
+      localStorage.getItem(`settle-demo-${accountType}-address`) ||
+      loadVerificationRecord(accountType).personal.address ||
+      "",
+  );
+  const [dateOfIncorporation, setDateOfIncorporation] = useState(
+    () =>
+      localStorage.getItem(`settle-demo-${accountType}-dob`) ||
+      loadVerificationRecord(accountType).personal.dateOfBirth ||
+      "",
+  );
+  const [biotoken, setBiotoken] = useState("");
+  const [showBiotoken, setShowBiotoken] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      const next = loadVerificationRecord(accountType);
+      setVerificationStatus(next.status);
+      if (next.personal.address) setAddress(next.personal.address);
+      if (next.personal.dateOfBirth) setDateOfIncorporation(next.personal.dateOfBirth);
+      if (next.personal.phone) setPhone(next.personal.phone);
+      if (next.personal.email) setEmail(next.personal.email);
+    };
+    sync();
+    window.addEventListener(VERIFICATION_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(VERIFICATION_UPDATED_EVENT, sync);
+  }, [accountType]);
+
   const [internalTab, setInternalTab] = useState<ProfileTab>("Profile");
   const tab = activeTab ?? internalTab;
   const setTab = (next: ProfileTab) => {
@@ -78,7 +106,7 @@ export function Profile({
   };
   const profileCountry =
     localStorage.getItem(`settle-demo-${accountType}-country`) || "Nigeria";
-  const save = (event: React.FormEvent) => {
+  const save = async (event: React.FormEvent) => {
     event.preventDefault();
     const cleanName = draft.trim();
     if (!cleanName) {
@@ -89,28 +117,97 @@ export function Profile({
       );
       return;
     }
+
+    if (isBusiness) {
+      if (!isValidEmail(email)) {
+        toast.error("Enter a valid business email address.");
+        return;
+      }
+      if (!isValidPhone(phone)) {
+        toast.error("Enter a valid business phone number (7 to 15 digits).");
+        return;
+      }
+      if (address.trim().length < 5) {
+        toast.error("Enter your full business address.");
+        return;
+      }
+      if (!dateOfIncorporation) {
+        toast.error("Enter your date of incorporation / birth.");
+        return;
+      }
+      const parsedDate = new Date(dateOfIncorporation);
+      if (Number.isNaN(parsedDate.getTime()) || parsedDate > new Date()) {
+        toast.error("Enter a valid date of incorporation / birth.");
+        return;
+      }
+
+      try {
+        const result = await updateBusinessMutation.mutateAsync(
+          mapUpdateBusinessInputToRequest({
+            phone,
+            address,
+            dateOfIncorporation,
+            biotoken,
+          }),
+        );
+
+        const cleanEmail = email.trim();
+        const cleanPhone = phone.trim();
+        const cleanAddress = address.trim();
+        const cleanDate = dateOfIncorporation.trim();
+
+        setDraft(cleanName);
+        setName(cleanName);
+        localStorage.setItem("settle-demo-business-name", cleanName);
+        localStorage.setItem(`settle-demo-${accountType}-email`, cleanEmail);
+        localStorage.setItem(`settle-demo-${accountType}-phone`, cleanPhone);
+        localStorage.setItem(`settle-demo-${accountType}-address`, cleanAddress);
+        localStorage.setItem(`settle-demo-${accountType}-dob`, cleanDate);
+        localStorage.setItem("settle-demo-business-email", cleanEmail);
+        localStorage.setItem("settle-demo-business-phone", cleanPhone);
+
+        const currentVerification = loadVerificationRecord(accountType);
+        saveVerificationRecord(accountType, {
+          ...currentVerification,
+          personal: {
+            ...currentVerification.personal,
+            businessName: cleanName,
+            email: cleanEmail,
+            phone: cleanPhone,
+            address: cleanAddress,
+            dateOfBirth: cleanDate,
+          },
+        });
+
+        setBiotoken("");
+        toast.success(result.message || "Business details updated.");
+      } catch (err) {
+        const baseMessage = getErrorMessage(
+          err,
+          "Unable to update business details. Please try again.",
+        );
+        const firstFieldError =
+          isApiError(err) && err.fieldErrors
+            ? Object.values(err.fieldErrors).flat()[0]
+            : undefined;
+        toast.error(firstFieldError || baseMessage);
+      }
+      return;
+    }
+
     setDraft(cleanName);
     setName(cleanName);
-    localStorage.setItem(
-      isBusiness ? "settle-demo-business-name" : "settle-demo-name",
-      cleanName,
-    );
+    localStorage.setItem("settle-demo-name", cleanName);
     localStorage.setItem(`settle-demo-${accountType}-email`, email.trim());
     localStorage.setItem(`settle-demo-${accountType}-phone`, phone.trim());
-    localStorage.setItem(
-      isBusiness ? "settle-demo-business-email" : "settle-demo-email",
-      email.trim(),
-    );
-    localStorage.setItem(
-      isBusiness ? "settle-demo-business-phone" : "settle-demo-phone",
-      phone.trim(),
-    );
+    localStorage.setItem("settle-demo-email", email.trim());
+    localStorage.setItem("settle-demo-phone", phone.trim());
     const currentVerification = loadVerificationRecord(accountType);
     saveVerificationRecord(accountType, {
       ...currentVerification,
       personal: {
         ...currentVerification.personal,
-        ...(isBusiness ? { businessName: cleanName } : { fullName: cleanName }),
+        fullName: cleanName,
         email: email.trim(),
         phone: phone.trim(),
       },
@@ -204,7 +301,13 @@ export function Profile({
                   </h2>
                 </div>
               </div>
-              <form className="profile-details-form" onSubmit={save}>
+              <form
+                noValidate={isBusiness}
+                className="profile-details-form"
+                onSubmit={(event) => {
+                  void save(event);
+                }}
+              >
                 <label className="profile-detail-row">
                   <span>{isBusiness ? "Business name" : "Full name"}</span>
                   <input
@@ -226,18 +329,77 @@ export function Profile({
                   <span>{isBusiness ? "Business phone" : "Phone number"}</span>
                   <input
                     required
+                    type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
+                    placeholder={isBusiness ? "+234 801 234 5678" : undefined}
                   />
                 </label>
+                {isBusiness && (
+                  <>
+                    <label className="profile-detail-row">
+                      <span>Business address</span>
+                      <input
+                        required
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="Street address and city"
+                        autoComplete="street-address"
+                      />
+                    </label>
+                    <label className="profile-detail-row">
+                      <span>Date of incorporation / birth</span>
+                      <input
+                        required
+                        type="date"
+                        value={dateOfIncorporation}
+                        onChange={(e) => setDateOfIncorporation(e.target.value)}
+                      />
+                    </label>
+                    <label className="profile-detail-row">
+                      <span>Biometric token</span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type={showBiotoken ? "text" : "password"}
+                          value={biotoken}
+                          onChange={(e) => setBiotoken(e.target.value)}
+                          placeholder="Enter biometric token"
+                          autoComplete="off"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowBiotoken((v) => !v)}
+                          aria-label={
+                            showBiotoken
+                              ? "Hide biometric token"
+                              : "Show biometric token"
+                          }
+                          className="text-muted hover:text-ink p-1 shrink-0 cursor-pointer"
+                        >
+                          <Icon
+                            name={showBiotoken ? "eyeOff" : "eye"}
+                            size={16}
+                          />
+                        </button>
+                      </div>
+                    </label>
+                  </>
+                )}
                 <div className="profile-detail-row">
                   <span>Country</span>
                   <strong>
                     <CountryBadge country={profileCountry} />
                   </strong>
                 </div>
-                <button className="button button-primary cursor-pointer" type="submit">
-                  Save changes <span>→</span>
+                <button
+                  className="button button-primary cursor-pointer"
+                  type="submit"
+                  disabled={updateBusinessMutation.isPending}
+                >
+                  {updateBusinessMutation.isPending
+                    ? "Saving changes..."
+                    : "Save changes"}{" "}
+                  <span>→</span>
                 </button>
               </form>
             </section>

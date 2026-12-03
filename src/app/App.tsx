@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Page, AccountType, Theme } from "@/shared/types";
+import { toast } from "@/shared/ui";
 import {
   registerUnauthorizedHandler,
   resetUnauthorizedState,
@@ -353,7 +354,23 @@ export function App() {
   const toggleTheme = () =>
     setTheme((current) => (current === "light" ? "dark" : "light"));
 
+  const resetAuthSession = () => {
+    clearSession();
+    clearSessionAuthCookies();
+    resetUnauthorizedState();
+    queryClient.clear();
+    setSessionNotice("");
+    setActiveTransfer(null);
+    setSignedIn(false);
+    setAuthMode("signin");
+  };
+
   const switchAccount = (type: AccountType) => {
+    if (type === accountType) {
+      return;
+    }
+
+    resetAuthSession();
     setAccountType(type);
     localStorage.setItem("settle-demo-account-type", type);
     localStorage.setItem(
@@ -361,16 +378,15 @@ export function App() {
       type === "business" ? "business" : "personal",
     );
     setPage("Dashboard");
+    toast.info(
+      type === "business"
+        ? "Sign in with your business account to continue."
+        : "Sign in with your individual account to continue.",
+    );
   };
 
   const handleLogout = () => {
-    clearSession();
-    clearSessionAuthCookies();
-    resetUnauthorizedState();
-    queryClient.clear();
-    setSessionNotice("");
-    setSignedIn(false);
-    setAuthMode("signin");
+    resetAuthSession();
   };
 
   const openVerificationFlow = useCallback(() => {
@@ -417,7 +433,7 @@ export function App() {
 
   const handleRetryTransfer = useCallback((transfer: Transfer) => {
     const methodKey =
-      transfer.method === "Cash pickup"
+      transfer.method === "Cash pickup" || transfer.method === "Debit/Credit"
         ? "cash"
         : transfer.method === "Mobile money" || transfer.method === "M-Pesa"
           ? "mobile"
@@ -520,6 +536,7 @@ export function App() {
           } else {
             startSession();
             setSessionNotice("");
+            setPage("Dashboard");
             setSignedIn(true);
           }
         }}

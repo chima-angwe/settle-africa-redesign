@@ -1,3 +1,5 @@
+import type { AccountType } from "@/shared/types";
+
 export type MeansOfIdType =
   | "National ID"
   | "International Passport"
@@ -132,6 +134,10 @@ export interface LoginResponseDataDto {
   phone: string;
   token: string;
   expiry: string;
+  type?: string;
+  category?: string;
+  accountType?: string;
+  account_type?: string;
 }
 
 export interface LoginResponseDto {
@@ -140,6 +146,10 @@ export interface LoginResponseDto {
   message: string;
   code: string;
   locale?: string;
+  type?: string;
+  category?: string;
+  accountType?: string;
+  account_type?: string;
   data: LoginResponseDataDto;
 }
 
@@ -147,6 +157,7 @@ export interface LoginResult {
   status: string;
   message: string;
   locale?: string;
+  accountType?: AccountType;
   authHeaders: {
     vault: string;
     code: string;

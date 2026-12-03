@@ -1,4 +1,5 @@
 import { ApiError } from "@/shared/api";
+import type { AccountType } from "@/shared/types";
 import type {
   LoginRequest,
   LoginResponseDto,
@@ -30,6 +31,31 @@ function resolveClientGeoIpHint(): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Normalizes backend account type / category strings into the app's AccountType union.
+ */
+export function resolveAccountType(value: unknown): AccountType | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  if (
+    normalized === "business" ||
+    normalized === "corporate" ||
+    normalized === "company" ||
+    normalized === "merchant"
+  ) {
+    return "business";
+  }
+
+  if (normalized === "individual" || normalized === "personal") {
+    return "individual";
+  }
+
+  return undefined;
 }
 
 export function mapRegisterIndividualInputToRequest(
@@ -177,10 +203,21 @@ export function mapLoginResponseToDomain(dto: unknown): LoginResult {
     });
   }
 
+  const accountType =
+    resolveAccountType(dto.type) ??
+    resolveAccountType(dto.accountType) ??
+    resolveAccountType(dto.account_type) ??
+    resolveAccountType(dto.category) ??
+    resolveAccountType(dto.data.type) ??
+    resolveAccountType(dto.data.accountType) ??
+    resolveAccountType(dto.data.account_type) ??
+    resolveAccountType(dto.data.category);
+
   return {
     status: dto.status,
     message: dto.message,
     locale: typeof dto.locale === "string" ? dto.locale : undefined,
+    accountType,
     authHeaders: {
       vault: dto.vault,
       code: dto.code,

@@ -4037,15 +4037,22 @@ body:has(.auth-page)::-webkit-scrollbar {
 
 .auth-brand {
   flex: 0 0 auto;
-  gap: 11px;
+  gap: 10px;
   padding: 0;
   color: var(--ink);
 }
 
+.auth-card-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 2px;
+}
+
 .auth-brand .brand-symbol {
-  width: 42px !important;
-  height: 42px !important;
-  flex-basis: 42px;
+  width: 38px !important;
+  height: 38px !important;
+  flex-basis: 38px;
 }
 
 .auth-brand .brand-copy {
@@ -4053,7 +4060,7 @@ body:has(.auth-page)::-webkit-scrollbar {
 }
 
 .auth-brand .brand-copy strong {
-  font-size: 16px;
+  font-size: 15px;
   white-space: nowrap;
 }
 
@@ -4086,13 +4093,14 @@ body:has(.auth-page)::-webkit-scrollbar {
   position: relative;
   z-index: 1;
   display: grid;
-  width: min(1020px, 100%);
-  grid-template-columns: minmax(0, 1.05fr) 416px;
+  width: min(100%, 424px);
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
   align-items: center;
-  gap: clamp(32px, 6vw, 84px);
+  gap: 0;
   margin: auto;
   padding: 12px 0;
-  transition: width 360ms cubic-bezier(.2, .75, .25, 1), gap 320ms ease;
+  transition: width 360ms cubic-bezier(.2, .75, .25, 1);
 }
 
 .auth-story {
@@ -4587,19 +4595,21 @@ body:has(.auth-page)::-webkit-scrollbar {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 12px;
+  padding: 0 12px 0 6px;
   transition: border-color .16s ease, box-shadow .16s ease;
 }
 
-.auth-phone-input-wrap>span {
-  flex: 0 0 auto;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
+.auth-phone-divider {
+  width: 1px;
+  height: 20px;
+  flex: 0 0 1px;
+  background: var(--line);
 }
 
 .auth-card .auth-phone-input-wrap input {
-  height: 38px !important;
+  flex: 1;
+  min-width: 0;
+  height: 36px !important;
   min-height: 0 !important;
   padding: 0 !important;
   border: 0 !important;
@@ -6082,7 +6092,7 @@ body:has(.auth-page)::-webkit-scrollbar {
 }
 
 .rate-marquee-track {
-  animation: settle-rates-scroll 48s linear infinite;
+  animation: settle-rates-scroll 96s linear infinite;
 }
 
 .rate-marquee:hover .rate-marquee-track,
