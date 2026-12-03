@@ -238,7 +238,20 @@ export function SelectDropdown({
               <span className="flex items-center gap-2 min-w-0 flex-1">
                 {option.icon && <span className="shrink-0">{option.icon}</span>}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate">{option.label}</span>
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">{option.label}</span>
+                    {option.statusBadge && (
+                      <span
+                        className={`shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none ${
+                          option.statusTone === "success"
+                            ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20"
+                            : "bg-soft text-muted border border-line"
+                        }`}
+                      >
+                        {option.statusBadge}
+                      </span>
+                    )}
+                  </span>
                   {option.description && (
                     <span className="block text-[11px] font-normal text-muted truncate mt-0.5">
                       {option.description}

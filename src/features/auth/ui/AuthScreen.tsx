@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { CustomSelect, Icon, LogoMark, toast } from "@/shared/ui";
 import { getErrorMessage, isApiError } from "@/shared/api";
-import { CountrySelect, callingCodes } from "@/entities/country";
+import {
+  CountryCodeSelect,
+  CountrySelect,
+  callingCodes,
+} from "@/entities/country";
+import {
+  dashboardKeys,
+  dashboardService,
+  type DashboardSummary,
+} from "@/features/dashboard";
 import {
   findAccountByEmail,
   getAccountsForType,
@@ -16,6 +26,7 @@ import {
   mapLoginInputToRequest,
   mapRegisterBusinessInputToRequest,
   mapRegisterIndividualInputToRequest,
+  resolveAccountType,
 } from "../api/auth.mapper";
 import {
   BUSINESS_MEANS_OF_ID_OPTIONS,
@@ -26,6 +37,29 @@ import { useRegisterBusiness } from "../hooks/useRegisterBusiness";
 import { useRegisterIndividual } from "../hooks/useRegisterIndividual";
 
 const MAX_ID_FILE_BYTES = 5 * 1024 * 1024;
+const CALLING_CODE_ENTRIES = Object.entries(callingCodes).sort(
+  ([, a], [, b]) => b.length - a.length,
+);
+
+function handlePhoneFieldChange(
+  rawValue: string,
+  setPhoneValue: (next: string) => void,
+  onCountryDetected?: (country: string) => void,
+) {
+  const trimmed = rawValue.trim();
+  if (trimmed.startsWith("+")) {
+    const compact = trimmed.replace(/[\s()-]+/g, "");
+    const match = CALLING_CODE_ENTRIES.find(([, code]) =>
+      compact.startsWith(code),
+    );
+    if (match) {
+      onCountryDetected?.(match[0]);
+      setPhoneValue(compact.slice(match[1].length).replace(/[^0-9]/g, ""));
+      return;
+    }
+  }
+  setPhoneValue(rawValue.replace(/[^0-9 ]/g, ""));
+}
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -85,7 +119,9 @@ export function AuthScreen({
   const [fullName, setFullName] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [businessRegistrationNumber, setBusinessRegistrationNumber] = useState("");
-  const [country, setCountry] = useState(initialCountry);
+  const [country, setCountry] = useState(() =>
+    callingCodes[initialCountry] ? initialCountry : "Nigeria",
+  );
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [stage, setStage] = useState(1);
@@ -115,14 +151,17 @@ export function AuthScreen({
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const queryClient = useQueryClient();
   const idFileInputRef = useRef<HTMLInputElement | null>(null);
   const businessIdFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isCheckingAccountType, setIsCheckingAccountType] = useState(false);
   const loginMutation = useLogin();
   const registerIndividualMutation = useRegisterIndividual();
   const registerBusinessMutation = useRegisterBusiness();
 
   const isAuthSubmitting =
     loginMutation.isPending ||
+    isCheckingAccountType ||
     registerIndividualMutation.isPending ||
     registerBusinessMutation.isPending;
 
@@ -435,7 +474,10 @@ export function AuthScreen({
         return;
       }
 
-      const cleanLoginPhone = phone.replace(/\s+/g, "").trim();
+      const cleanNationalPhone = phone.replace(/\s+/g, "").trim();
+      const cleanLoginPhone = cleanNationalPhone.startsWith("+")
+        ? cleanNationalPhone
+        : `${callingCodes[country] || ""}${cleanNationalPhone}`;
 
       try {
         const result = await loginMutation.mutateAsync(
@@ -447,20 +489,54 @@ export function AuthScreen({
 
         setAuthCookies(result.authHeaders);
 
+        let centralData: DashboardSummary | undefined;
+        let resolvedAccountType: AccountType = accountType;
+
+        if (accountType !== "business") {
+          setIsCheckingAccountType(true);
+          try {
+            centralData = await dashboardService.getCentral({
+              skipUnauthorizedHandler: true,
+            });
+            queryClient.setQueryData(dashboardKeys.central(), centralData);
+          } catch {
+            // Fall back to login response or selected account type if central summary is unavailable.
+          } finally {
+            setIsCheckingAccountType(false);
+          }
+
+          resolvedAccountType =
+            resolveAccountType(centralData?.category) ??
+            result.accountType ??
+            accountType;
+
+          if (resolvedAccountType !== accountType) {
+            onAccountTypeChange(resolvedAccountType);
+          }
+        }
+
         onComplete({
-          accountType,
+          accountType: resolvedAccountType,
           country:
-            localStorage.getItem(`settle-demo-${accountType}-country`) ||
-            country,
+            localStorage.getItem(
+              `settle-demo-${resolvedAccountType}-country`,
+            ) || country,
           fullName:
-            accountType === "individual"
-              ? localStorage.getItem("settle-demo-name") || "Chima Angwe"
+            resolvedAccountType === "individual"
+              ? centralData?.fullName ||
+                localStorage.getItem("settle-demo-name") ||
+                "Chima Angwe"
               : "",
           businessName:
-            localStorage.getItem("settle-demo-business-name") ||
-            "Chima Ventures",
+            resolvedAccountType === "business"
+              ? localStorage.getItem("settle-demo-business-name") ||
+                centralData?.fullName ||
+                "Chima Ventures"
+              : localStorage.getItem("settle-demo-business-name") ||
+                "Chima Ventures",
           email: (
-            localStorage.getItem(`settle-demo-${accountType}-email`) || email
+            localStorage.getItem(`settle-demo-${resolvedAccountType}-email`) ||
+            email
           ).trim(),
           phone: cleanLoginPhone,
           dateOfBirth,
@@ -504,8 +580,9 @@ export function AuthScreen({
         : "Welcome back";
 
   const changeAccountType = (nextType: AccountType) => {
-    const nextCountry =
+    const savedCountry =
       localStorage.getItem(`settle-demo-${nextType}-country`) || "Nigeria";
+    const nextCountry = callingCodes[savedCountry] ? savedCountry : "Nigeria";
     onAccountTypeChange(nextType);
     setCountry(nextCountry);
     setIdCountry(nextCountry);
@@ -529,64 +606,19 @@ export function AuthScreen({
       <div className="auth-decoration auth-orbit-one" />
       <div className="auth-decoration auth-orbit-two" />
 
-      <header className="auth-top">
-        <a className="brand auth-brand" href="#home">
-          <LogoMark />
-          <span className="brand-copy">
-            <strong>Settle Africa</strong>
-          </span>
-        </a>
-      </header>
-
       <main
         className={`auth-layout ${mode === "signup" ? "auth-layout-signup" : ""}`}
       >
-        <section className="auth-story" aria-hidden={mode === "signup"}>
-          <h1>
-            Across borders.
-            <br />
-            <em>Without the guesswork.</em>
-          </h1>
-
-          <div className="auth-story-points">
-            <div>
-              <span className="story-icon">
-                <Icon name="eye" size={16} />
-              </span>
-              <span>
-                <strong>Know before you send</strong>
-              </span>
-            </div>
-            <div>
-              <span className="story-icon">
-                <Icon name="search" size={16} />
-              </span>
-              <span>
-                <strong>Follow every transfer</strong>
-              </span>
-            </div>
-          </div>
-
-          <div className="auth-route">
-            <div className="route-track">
-              <span className="route-circle">N</span>
-              <div className="route-line">
-                <b />
-                <b />
-                <b />
-              </div>
-              <span className="route-circle route-end">L</span>
-            </div>
-            <strong>
-              Nairobi <span>→</span> Lagos
-            </strong>
-          </div>
-        </section>
-
         <section
           className={`auth-card ${mode === "signup" ? `auth-card-signup signup-stage-${stage}` : ""}`}
         >
           <div className="auth-card-head">
+            <a className="brand auth-brand auth-card-brand" href="#home">
+              <LogoMark />
+              <span className="brand-copy">
+                <strong>Settle Africa</strong>
+              </span>
+            </a>
             <h2>{heading}</h2>
           </div>
 
@@ -700,35 +732,43 @@ export function AuthScreen({
                   <label className="auth-phone-label" htmlFor="signup-phone">
                     Phone number
                   </label>
-                  <div className="auth-phone-country-control">
-                    <div className="auth-phone-country-select">
-                      <CountrySelect
-                        value={country}
-                        onChange={(nextCountry) => {
-                          setCountry(nextCountry);
-                          if (!idCountry || idCountry === country) {
-                            setIdCountry(nextCountry);
-                          }
-                          if (!businessCountry || businessCountry === country) {
-                            setBusinessCountry(nextCountry);
-                          }
-                        }}
-                      />
-                    </div>
-                    <div className="auth-phone-input-wrap">
-                      <span>{callingCodes[country] || "+"}</span>
-                      <input
-                        id="signup-phone"
-                        required
-                        type="tel"
-                        value={phone}
-                        onChange={(e) =>
-                          setPhone(e.target.value.replace(/[^0-9 ]/g, ""))
+                  <div className="auth-phone-input-wrap">
+                    <CountryCodeSelect
+                      value={country}
+                      onChange={(nextCountry) => {
+                        setCountry(nextCountry);
+                        if (!idCountry || idCountry === country) {
+                          setIdCountry(nextCountry);
                         }
-                        placeholder="801 234 5678"
-                        autoComplete="tel-national"
-                      />
-                    </div>
+                        if (!businessCountry || businessCountry === country) {
+                          setBusinessCountry(nextCountry);
+                        }
+                      }}
+                    />
+                    <span className="auth-phone-divider" aria-hidden="true" />
+                    <input
+                      id="signup-phone"
+                      required
+                      type="tel"
+                      value={phone}
+                      onChange={(e) =>
+                        handlePhoneFieldChange(
+                          e.target.value,
+                          setPhone,
+                          (nextCountry) => {
+                            setCountry(nextCountry);
+                            if (!idCountry || idCountry === country) {
+                              setIdCountry(nextCountry);
+                            }
+                            if (!businessCountry || businessCountry === country) {
+                              setBusinessCountry(nextCountry);
+                            }
+                          },
+                        )
+                      }
+                      placeholder="801 234 5678"
+                      autoComplete="tel-national"
+                    />
                   </div>
                 </div>
               </>
@@ -804,31 +844,30 @@ export function AuthScreen({
                         className="auth-phone-label"
                         htmlFor="signup-business-phone"
                       >
-                        Business phone &amp; country
+                        Business phone
                       </label>
-                      <div className="auth-phone-country-control">
-                        <div className="auth-phone-country-select">
-                          <CountrySelect
-                            value={businessCountry}
-                            onChange={setBusinessCountry}
-                          />
-                        </div>
-                        <div className="auth-phone-input-wrap">
-                          <span>{callingCodes[businessCountry] || "+"}</span>
-                          <input
-                            id="signup-business-phone"
-                            required
-                            type="tel"
-                            value={businessPhone}
-                            onChange={(e) =>
-                              setBusinessPhone(
-                                e.target.value.replace(/[^0-9 ]/g, ""),
-                              )
-                            }
-                            placeholder="801 234 5678"
-                            autoComplete="tel-national"
-                          />
-                        </div>
+                      <div className="auth-phone-input-wrap">
+                        <CountryCodeSelect
+                          value={businessCountry}
+                          onChange={setBusinessCountry}
+                          ariaLabel="Select business phone country calling code"
+                        />
+                        <span className="auth-phone-divider" aria-hidden="true" />
+                        <input
+                          id="signup-business-phone"
+                          required
+                          type="tel"
+                          value={businessPhone}
+                          onChange={(e) =>
+                            handlePhoneFieldChange(
+                              e.target.value,
+                              setBusinessPhone,
+                              setBusinessCountry,
+                            )
+                          }
+                          placeholder="801 234 5678"
+                          autoComplete="tel-national"
+                        />
                       </div>
                     </div>
 
@@ -1089,17 +1128,33 @@ export function AuthScreen({
                     />
                   </label>
                 ) : mode === "signin" ? (
-                  <label>
-                    Phone number
-                    <input
-                      required
-                      type="tel"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+234 801 234 5678"
-                      autoComplete="tel"
-                    />
-                  </label>
+                  <div className="auth-phone-country-field">
+                    <label className="auth-phone-label" htmlFor="signin-phone">
+                      Phone number
+                    </label>
+                    <div className="auth-phone-input-wrap">
+                      <CountryCodeSelect
+                        value={country}
+                        onChange={setCountry}
+                      />
+                      <span className="auth-phone-divider" aria-hidden="true" />
+                      <input
+                        id="signin-phone"
+                        required
+                        type="tel"
+                        value={phone}
+                        onChange={(e) =>
+                          handlePhoneFieldChange(
+                            e.target.value,
+                            setPhone,
+                            setCountry,
+                          )
+                        }
+                        placeholder="801 234 5678"
+                        autoComplete="tel-national"
+                      />
+                    </div>
+                  </div>
                 ) : null}
 
                 {mode === "forgot" && forgotStage === 2 && (
@@ -1225,10 +1280,10 @@ export function AuthScreen({
                     ? forgotStage === 1
                       ? "Send recovery code"
                       : "Update password"
-                    : loginMutation.isPending
+                    : loginMutation.isPending || isCheckingAccountType
                       ? "Signing in..."
                       : "Sign in"}
-                <span>→</span>
+                <Icon name="chevron" size={16} />
               </button>
             </div>
           </form>

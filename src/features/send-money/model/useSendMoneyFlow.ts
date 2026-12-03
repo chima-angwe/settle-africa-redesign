@@ -97,7 +97,13 @@ function createSubmissionId() {
 
 function classifyLocaleMethod(method: LocaleMethod): DeliveryMethodKey {
   const haystack = `${method.type} ${method.category} ${method.name}`.toLowerCase();
-  if (haystack.includes("cash") || haystack.includes("pickup")) {
+  if (
+    haystack.includes("cash") ||
+    haystack.includes("pickup") ||
+    haystack.includes("debit") ||
+    haystack.includes("credit") ||
+    haystack.includes("card")
+  ) {
     return "cash";
   }
   if (
@@ -138,7 +144,9 @@ function isValidCardExpiry(expiry: string): boolean {
 
 function inferRecipientMethod(methodStr?: string, locale?: LocaleCountry | null): PayoutMethod {
   const lower = (methodStr || "").toLowerCase();
-  if (lower.includes("cash")) return "cash";
+  if (lower.includes("cash") || lower.includes("debit") || lower.includes("credit")) {
+    return "cash";
+  }
   if (
     (lower.includes("mobile") || lower.includes("m-pesa")) &&
     (!locale || groupLocaleMethods(locale).mobile.length > 0)
@@ -155,8 +163,8 @@ function parseUrlParams(
 ) {
   let source = "NGN";
   let sourceCountry = "Nigeria";
-  let target = "NGN";
-  let country = "Nigeria";
+  let target = "";
+  let country = "";
   let amt = "500";
   let beneficiaryId: number | null = targetRecipientId;
   let payoutMethod: PayoutMethod = "bank";
@@ -356,10 +364,25 @@ export function useSendMoneyFlow({
 
   const locales = useMemo(() => localesQuery.data ?? [], [localesQuery.data]);
   const localeRatesMap = useMemo(() => buildLocaleRateMap(locales), [locales]);
-  const supportedCountries = useMemo(
+  const allCountries = useMemo(
     () => locales.map((locale) => locale.name),
     [locales],
   );
+  const sendCountries = allCountries;
+  const supportedCountries = useMemo(
+    () =>
+      locales
+        .filter((locale) => locale.hasPaymentSupport)
+        .map((locale) => locale.name),
+    [locales],
+  );
+  const supportedByCountry = useMemo(() => {
+    const map: Record<string, boolean> = {};
+    for (const locale of locales) {
+      map[locale.name] = locale.hasPaymentSupport;
+    }
+    return map;
+  }, [locales]);
   const currencyByCountry = useMemo(() => {
     const map: Record<string, string> = {};
     for (const locale of locales) {
@@ -395,8 +418,11 @@ export function useSendMoneyFlow({
     return (
       locales.find((locale) => locale.name.toLowerCase() === targetCountry.toLowerCase()) ??
       locales.find(
-        (locale) => locale.name.toLowerCase() !== effectiveSendCountry.toLowerCase(),
+        (locale) =>
+          locale.hasPaymentSupport &&
+          locale.name.toLowerCase() !== effectiveSendCountry.toLowerCase(),
       ) ??
+      locales.find((locale) => locale.hasPaymentSupport) ??
       locales[0]
     );
   }, [locales, targetCountry, effectiveSendCountry]);
@@ -447,7 +473,7 @@ export function useSendMoneyFlow({
       };
     }
 
-    if (targetLocale.methods.length === 0) {
+    if (!targetLocale.hasPaymentSupport) {
       return {
         supported: false,
         bank: false,
@@ -456,7 +482,7 @@ export function useSendMoneyFlow({
         banks: [],
         wallets: [],
         agents: [],
-        unsupportedReason: `No payout methods available for ${targetLocale.name}.`,
+        unsupportedReason: `${targetLocale.name} is not supported for payouts yet.`,
       };
     }
 
@@ -596,7 +622,7 @@ export function useSendMoneyFlow({
       const nextLocale =
         locales.find((locale) => locale.name.toLowerCase() === newCountry.toLowerCase()) ?? null;
       const nextGrouped = groupLocaleMethods(nextLocale);
-      const hasLocaleMethods = Boolean(nextLocale && nextLocale.methods.length > 0);
+      const hasLocaleMethods = Boolean(nextLocale?.hasPaymentSupport);
       const availability = hasLocaleMethods
         ? {
             supported: true,
@@ -659,7 +685,7 @@ export function useSendMoneyFlow({
           nextMethod === "mobile"
             ? "Mobile money"
             : nextMethod === "cash"
-              ? "Cash pickup"
+              ? "Debit/Credit"
               : "Bank transfer";
         setError(`${label} is not available in ${targetCountry}.`);
         return;
@@ -902,6 +928,11 @@ export function useSendMoneyFlow({
         ? getErrorMessage(localesQuery.error, "Unable to load supported countries and rates.")
         : "Loading supported countries and rates from server...";
     }
+    if (!targetLocale || !targetLocale.hasPaymentSupport) {
+      return targetLocale
+        ? `${targetLocale.name} is not supported for payouts yet.`
+        : "Select a supported destination country.";
+    }
     if (isNaN(numericAmount) || numericAmount <= 0) {
       return "Enter a valid transfer amount greater than 0.";
     }
@@ -938,6 +969,7 @@ export function useSendMoneyFlow({
     localesQuery.isError,
     localesQuery.error,
     locales.length,
+    targetLocale,
     numericAmount,
     paymentMethod,
     cardData,
@@ -1227,7 +1259,7 @@ export function useSendMoneyFlow({
         const transferStatus = result.transactionStatus;
         const methodLabel =
           effectivePayoutMethod === "cash"
-            ? "Cash pickup"
+            ? "Debit/Credit"
             : effectivePayoutMethod === "mobile"
               ? "Mobile money"
               : "Bank transfer";
@@ -1533,7 +1565,10 @@ export function useSendMoneyFlow({
     availableProviders,
     availableMethods,
     selectedMethod,
+    allCountries,
+    sendCountries,
     supportedCountries,
+    supportedByCountry,
     currencyByCountry,
     isoByCountry,
     localeRatesMap,

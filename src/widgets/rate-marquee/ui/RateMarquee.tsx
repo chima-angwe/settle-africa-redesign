@@ -1,90 +1,97 @@
-import { useEffect, useState } from "react";
-import { CountryFlag } from "@/entities/country";
+import { useMemo } from "react";
+import { CountryFlag, countryFlag } from "@/entities/country";
+import { useLocales } from "@/features/locales";
+
+const FALLBACK_PLACEHOLDER_ITEMS = [
+  { country: "Nigeria", countryCode: "ng", code: "NGN" },
+  { country: "Ghana", countryCode: "gh", code: "GHS" },
+  { country: "Kenya", countryCode: "ke", code: "KES" },
+  { country: "Uganda", countryCode: "ug", code: "UGX" },
+  { country: "Tanzania", countryCode: "tz", code: "TZS" },
+  { country: "Rwanda", countryCode: "rw", code: "RWF" },
+];
 
 export function RateMarquee() {
-  const items = [
-    { country: "Nigeria", countryCode: "ng", code: "NGN" },
-    { country: "Ghana", countryCode: "gh", code: "GHS" },
-    { country: "Kenya", countryCode: "ke", code: "KES" },
-    { country: "Uganda", countryCode: "ug", code: "UGX" },
-    { country: "Tanzania", countryCode: "tz", code: "TZS" },
-    { country: "Rwanda", countryCode: "rw", code: "RWF" },
-  ];
-  const [rateData, setRateData] = useState<{
-    date: string;
-    rates: Record<string, number>;
-  } | null>(() => {
-    try {
-      return JSON.parse(
-        localStorage.getItem("settle-demo-market-rates") || "null",
-      );
-    } catch {
-      return null;
-    }
-  });
-  const [loadingRates, setLoadingRates] = useState(true);
-  useEffect(() => {
-    let active = true;
-    const loadRates = async () => {
-      try {
-        const response = await fetch(
-          "https://api.frankfurter.dev/v2/rates?base=NGN&quotes=GHS,KES,UGX,TZS,RWF",
-        );
-        if (!response.ok) throw new Error("Rate request failed");
-        const rows: { date: string; quote: string; rate: number }[] =
-          await response.json();
-        const result: { date: string; rates: Record<string, number> } = {
-          date: rows[0]?.date ?? "",
-          rates: Object.fromEntries(rows.map((row) => [row.quote, row.rate])),
-        };
-        if (!result.date || !Object.keys(result.rates).length)
-          throw new Error("No rates returned");
-        if (active) {
-          setRateData(result);
-          localStorage.setItem(
-            "settle-demo-market-rates",
-            JSON.stringify(result),
-          );
-        }
-      } catch {
-        // Keep the last successful daily reference rates visible when offline.
-      } finally {
-        if (active) setLoadingRates(false);
-      }
-    };
-    loadRates();
-    const refresh = window.setInterval(loadRates, 6 * 60 * 60 * 1000);
-    return () => {
-      active = false;
-      window.clearInterval(refresh);
-    };
-  }, []);
+  const { data: locales = [], isLoading, isError } = useLocales();
 
-  const dateLabel = rateData?.date
-    ? new Date(`${rateData.date}T12:00:00`).toLocaleDateString("en", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : null;
+  const { baseCode, baseSymbol, items } = useMemo(() => {
+    const validLocales = locales.filter(
+      (locale) => locale.currency.code.trim().length > 0,
+    );
+
+    if (validLocales.length === 0) {
+      return {
+        baseCode: "NGN",
+        baseSymbol: "₦",
+        items: FALLBACK_PLACEHOLDER_ITEMS.map((item) => ({
+          ...item,
+          rateValue: null as number | null,
+        })),
+      };
+    }
+
+    const ngnLocale = validLocales.find(
+      (locale) => locale.currency.code.trim().toUpperCase() === "NGN",
+    );
+    const resolvedBase =
+      ngnLocale ??
+      validLocales.find((locale) => locale.currency.rate > 0) ??
+      validLocales[0];
+
+    const resolvedBaseCode = resolvedBase.currency.code.trim().toUpperCase();
+    const resolvedBaseRate = resolvedBase.currency.rate;
+    const resolvedBaseSymbol =
+      resolvedBase.currency.symbol.trim() ||
+      (resolvedBaseCode === "NGN" ? "₦" : `${resolvedBaseCode} `);
+
+    const orderedLocales = ngnLocale
+      ? [ngnLocale, ...validLocales.filter((item) => item.id !== ngnLocale.id)]
+      : validLocales;
+
+    const mappedItems = orderedLocales.map((locale) => {
+      const code = locale.currency.code.trim().toUpperCase();
+      const countryCode = (locale.iso || countryFlag(locale.name)).toLowerCase();
+      let rateValue: number | null = null;
+
+      if (code === resolvedBaseCode) {
+        rateValue = 1;
+      } else if (resolvedBaseRate > 0 && locale.currency.rate > 0) {
+        rateValue = resolvedBaseRate / locale.currency.rate;
+      }
+
+      return {
+        country: locale.name,
+        countryCode,
+        code,
+        rateValue,
+      };
+    });
+
+    return {
+      baseCode: resolvedBaseCode,
+      baseSymbol: resolvedBaseSymbol,
+      items: mappedItems,
+    };
+  }, [locales]);
+
+  const hasLiveRates = locales.length > 0 && !isError;
+  const scrollDurationSeconds = Math.max(96, items.length * 10);
 
   const ticker = (copy = false) => (
     <div className="rate-marquee-group" aria-hidden={copy || undefined}>
       {items.map((item) => {
-        const reciprocal =
-          item.code === "NGN"
-            ? 1
-            : rateData?.rates[item.code]
-              ? 1 / rateData.rates[item.code]
-              : null;
         const value =
-          reciprocal === null
-            ? loadingRates
+          item.rateValue === null
+            ? isLoading
               ? "Loading rate…"
               : "Rate unavailable"
-            : `₦${reciprocal.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            : `${baseSymbol}${item.rateValue.toLocaleString("en-NG", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}`;
+
         return (
-          <div className="rate-tile" key={item.code}>
+          <div className="rate-tile" key={`${item.country}-${item.code}`}>
             <span className="rate-flag">
               <CountryFlag code={item.countryCode} country={item.country} />
             </span>
@@ -106,23 +113,26 @@ export function RateMarquee() {
   return (
     <section
       className="rate-banner"
-      aria-label="Daily reference exchange rates against the Nigerian naira"
+      aria-label={`Live exchange rates against ${baseCode}`}
     >
       <div className="rate-banner-heading">
         <h2>
-          Reference rates <span>· NGN</span>
+          Reference rates <span>· {baseCode}</span>
         </h2>
         <span className="rate-demo-label">
           <i />{" "}
-          {dateLabel
-            ? `Frankfurter · ${dateLabel}`
-            : loadingRates
-              ? "Loading rates"
+          {isLoading
+            ? "Loading rates"
+            : hasLiveRates
+              ? "Live · Settle FX"
               : "Rates unavailable"}
         </span>
       </div>
       <div className="rate-marquee" tabIndex={0}>
-        <div className="rate-marquee-track">
+        <div
+          className="rate-marquee-track"
+          style={{ animationDuration: `${scrollDurationSeconds}s` }}
+        >
           {ticker()}
           {ticker(true)}
         </div>

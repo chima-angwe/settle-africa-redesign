@@ -70,10 +70,19 @@ export function BulkTransfer({
   const queryClient = useQueryClient();
   const localesQuery = useLocales();
   const locales = useMemo(() => localesQuery.data ?? [], [localesQuery.data]);
-  const supportedCountries = useMemo(
-    () => locales.map((locale) => locale.name),
-    [locales],
-  );
+  const countryOptions = useMemo(() => {
+    const supported = locales.filter((locale) => locale.hasPaymentSupport);
+    const unsupported = locales.filter((locale) => !locale.hasPaymentSupport);
+    return [...supported, ...unsupported].map((locale) => ({
+      value: locale.name,
+      label: locale.name,
+      badge: locale.currency.code || undefined,
+      statusBadge: locale.hasPaymentSupport ? "Supported" : "Not supported",
+      statusTone: (locale.hasPaymentSupport ? "success" : "muted") as "success" | "muted",
+      disabled: !locale.hasPaymentSupport,
+      searchText: `${locale.name} ${locale.currency.code} ${locale.hasPaymentSupport ? "supported" : "not supported"}`,
+    }));
+  }, [locales]);
   const localesByCountry = useMemo(() => {
     const map = new Map<string, (typeof locales)[number]>();
     for (const locale of locales) {
@@ -81,6 +90,10 @@ export function BulkTransfer({
     }
     return map;
   }, [locales]);
+  const defaultSupportedLocale = useMemo(
+    () => locales.find((locale) => locale.hasPaymentSupport) ?? locales[0] ?? null,
+    [locales],
+  );
 
   const isVerificationBlocked = Boolean(
     verificationStatus && verificationStatus !== "approved",
@@ -147,7 +160,11 @@ export function BulkTransfer({
 
   const isRowVerified = (row: BulkRecipientRow) => {
     const cleanDigits = row.accountNumber.replace(/\D/g, "");
+    const rowLocale =
+      localesByCountry.get((row.country || "").toLowerCase()) ??
+      defaultSupportedLocale;
     return (
+      Boolean(rowLocale?.hasPaymentSupport) &&
       cleanDigits.length >= 10 &&
       Boolean(row.bank.trim()) &&
       Boolean(row.recipientName.trim())
@@ -163,7 +180,8 @@ export function BulkTransfer({
   const validRows = rows.filter(isRowValid);
 
   const firstLocale =
-    localesByCountry.get((rows[0]?.country || "").toLowerCase()) ?? locales[0] ?? null;
+    localesByCountry.get((rows[0]?.country || "").toLowerCase()) ??
+    defaultSupportedLocale;
   const primaryCurrency = firstLocale?.currency.code || "";
   const primarySymbol = firstLocale?.currency.symbol || (primaryCurrency ? `${primaryCurrency} ` : "");
 
@@ -183,7 +201,7 @@ export function BulkTransfer({
     }
 
     const locale =
-      localesByCountry.get(country.toLowerCase()) ?? locales[0] ?? null;
+      localesByCountry.get(country.toLowerCase()) ?? defaultSupportedLocale;
     const matchedMethod = locale?.methods.find(
       (method) =>
         method.name.toLowerCase() === bankName.toLowerCase() ||
@@ -258,7 +276,7 @@ export function BulkTransfer({
       current.map((row) => {
         if (row.key !== key) return row;
         const resolvedCountry =
-          row.country || locales[0]?.name || "";
+          row.country || defaultSupportedLocale?.name || "";
 
         if (field === "accountNumber") {
           const clean = value.replace(/\D/g, "").slice(0, 16);
@@ -337,7 +355,10 @@ export function BulkTransfer({
         const cells = parseCsvLine(line);
         const rawCountry = countryIdx >= 0 ? cells[countryIdx] || "" : "";
         const matchedLocale =
-          localesByCountry.get(rawCountry.toLowerCase()) ?? locales[0] ?? null;
+          localesByCountry.get(rawCountry.toLowerCase()) ??
+          locales.find((locale) => locale.hasPaymentSupport) ??
+          locales[0] ??
+          null;
         const matchedCountry = matchedLocale?.name || rawCountry.trim();
         const rawAcc = (cells[accIdx] || "").replace(/\D/g, "").slice(0, 16);
         const rawBank =
@@ -1022,7 +1043,8 @@ export function BulkTransfer({
         <div className="space-y-4">
           {rows.map((row, index) => {
             const rowLocale =
-              localesByCountry.get((row.country || "").toLowerCase()) ?? locales[0] ?? null;
+              localesByCountry.get((row.country || "").toLowerCase()) ??
+              defaultSupportedLocale;
             const effectiveRowCountry = rowLocale?.name || "";
             const rowCurrency = rowLocale?.currency.code || "";
             const rowSymbol =
@@ -1046,11 +1068,12 @@ export function BulkTransfer({
                       onChange={(value) =>
                         handleFieldChange(row.key, "country", value)
                       }
-                      disabled={supportedCountries.length === 0}
+                      disabled={countryOptions.length === 0}
                       placeholder={localesQuery.isLoading ? "Loading..." : "Select country"}
                       ariaLabel={`Recipient ${index + 1} country`}
                       modalTitle={`Recipient ${index + 1} country`}
-                      options={supportedCountries}
+                      options={countryOptions}
+                      minMenuWidth={280}
                       triggerClassName="h-8 px-2.5 rounded-lg bg-soft text-[11px] font-medium"
                     />
                     {verified && (
@@ -1107,8 +1130,16 @@ export function BulkTransfer({
                       onChange={(value) =>
                         handleFieldChange(row.key, "bank", value)
                       }
-                      disabled={banks.length === 0}
-                      placeholder={banks.length === 0 ? "Loading banks..." : "Select bank..."}
+                      disabled={!rowLocale?.hasPaymentSupport || banks.length === 0}
+                      placeholder={
+                        localesQuery.isLoading
+                          ? "Loading banks..."
+                          : rowLocale && !rowLocale.hasPaymentSupport
+                            ? "Not supported"
+                            : banks.length === 0
+                              ? "No banks available"
+                              : "Select bank..."
+                      }
                       modalTitle="Select recipient bank"
                       options={banks}
                       triggerClassName="h-11 px-3.5 rounded-xl text-xs sm:text-sm font-normal"

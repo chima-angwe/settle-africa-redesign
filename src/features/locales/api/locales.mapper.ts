@@ -33,17 +33,25 @@ const mapMethod = (dto: LocaleMethodDto): LocaleMethod => ({
   type: asString(dto.type),
   category: asString(dto.category),
   fees: asNumber(dto.fees, 0),
+  ttd: asString(dto.ttd),
 });
 
-export const mapLocaleCountryDtoToDomain = (dto: LocaleCountryDto): LocaleCountry => ({
-  id: asString(dto.id),
-  name: asString(dto.name),
-  iso: asString(dto.iso),
-  iso3: asString(dto.iso3),
-  code: asString(dto.code),
-  currency: mapCurrency(dto.currency),
-  methods: Array.isArray(dto.methods) ? dto.methods.map(mapMethod).filter((m) => Boolean(m.id || m.name)) : [],
-});
+export const mapLocaleCountryDtoToDomain = (dto: LocaleCountryDto): LocaleCountry => {
+  const methods = Array.isArray(dto.methods)
+    ? dto.methods.map(mapMethod).filter((m) => Boolean(m.id || m.name))
+    : [];
+
+  return {
+    id: asString(dto.id),
+    name: asString(dto.name),
+    iso: asString(dto.iso),
+    iso3: asString(dto.iso3),
+    code: asString(dto.code),
+    currency: mapCurrency(dto.currency),
+    methods,
+    hasPaymentSupport: methods.length > 0,
+  };
+};
 
 export const mapLocalesResponseToDomain = (response: LocalesResponseDto): LocaleCountry[] => {
   if (!response || response.status !== "success" || !Array.isArray(response.data)) {

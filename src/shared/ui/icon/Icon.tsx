@@ -193,6 +193,14 @@ export function Icon({ name, size = 19, className }: IconProps) {
         <circle cx="12" cy="17" r=".5" fill="currentColor" />
       </>
     ),
+    swap: (
+      <>
+        <path d="m3 16 4 4 4-4" />
+        <path d="M7 20V4" />
+        <path d="m21 8-4-4-4 4" />
+        <path d="M17 4v16" />
+      </>
+    ),
   };
 
   return <svg {...common}>{paths[name] ?? paths.grid}</svg>;

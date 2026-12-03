@@ -11,6 +11,7 @@ export interface LocaleMethodDto {
   type?: unknown;
   category?: unknown;
   fees?: unknown;
+  ttd?: unknown;
 }
 
 export interface LocaleCountryDto {
@@ -43,6 +44,7 @@ export interface LocaleMethod {
   type: string;
   category: string;
   fees: number;
+  ttd: string;
 }
 
 export interface LocaleCountry {
@@ -53,4 +55,5 @@ export interface LocaleCountry {
   code: string;
   currency: LocaleCurrency;
   methods: LocaleMethod[];
+  hasPaymentSupport: boolean;
 }
